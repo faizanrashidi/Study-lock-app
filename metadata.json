@@ -1,0 +1,7 @@
+{
+  "name": "Study Lock",
+  "description": "Strict study focus timer and app blocker with tamper-proof lock mode to stop distractions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
+

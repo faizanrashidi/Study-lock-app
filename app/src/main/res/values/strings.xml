@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_name">Study Lock</string>
+    <string name="accessibility_service_desc">Allows Study Lock to detect when blocked distracting apps are launched during an active study session and enforce strict focus mode.</string>
+    <string name="channel_name">Study Lock Session</string>
+    <string name="channel_desc">Shows active study timer and strict lock countdown notification</string>
+    <string name="strict_lock_running_title">🔒 Study Session Active</string>
+    <string name="strict_lock_running_desc">Strict Lock Mode is ON. Focus on your goals!</string>
+    <string name="session_completed_title">🎉 Study Session Complete!</string>
+    <string name="session_completed_desc">Great job! You achieved your study goal. Blocked apps are now accessible.</string>
+</resources>
