@@ -28,6 +28,7 @@ class StudyRepository(
 ) {
 
     val isStrictActive: Flow<Boolean> = preferences.isStrictActiveFlow
+    val activeSessionState: Flow<com.example.data.datastore.ActiveSessionState> = preferences.activeSessionStateFlow
     val sessionEndTime: Flow<Long> = preferences.sessionEndTimeFlow
     val sessionStartTime: Flow<Long> = preferences.sessionStartTimeFlow
     val targetDurationMinutes: Flow<Int> = preferences.targetDurationMinutesFlow
@@ -80,11 +81,12 @@ class StudyRepository(
         }
     }
 
-    suspend fun completeActiveSession(sessionId: Long) {
+    suspend fun completeActiveSession(sessionId: Long = 0L) {
         withContext(Dispatchers.IO) {
             val todayStr = getTodayDateString()
             val sessions = studySessionDao.getAllSessions().first()
-            val current = sessions.find { it.id == sessionId }
+            val targetId = if (sessionId > 0) sessionId else preferences.getActiveSessionId()
+            val current = sessions.find { it.id == targetId } ?: sessions.firstOrNull { !it.isCompleted }
             if (current != null) {
                 studySessionDao.updateSession(current.copy(isCompleted = true))
             }

@@ -119,14 +119,30 @@ class StudyLockService : Service() {
             val repo = StudyApplication.instance.repository
             val prefs = StudyApplication.instance.preferences
 
+            var uninitializedRetries = 0
             while (isActive) {
                 val endTime = prefs.getActiveEndTime()
                 val now = System.currentTimeMillis()
+
+                if (endTime <= 0L) {
+                    if (uninitializedRetries < 10) {
+                        uninitializedRetries++
+                        delay(200)
+                        continue
+                    } else {
+                        // Truly no active session configured
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf()
+                        break
+                    }
+                }
+                uninitializedRetries = 0
+
                 val remainingMillis = endTime - now
 
-                if (remainingMillis <= 0) {
+                if (remainingMillis <= 0L) {
                     // Session Completed!
-                    repo.completeActiveSession(0)
+                    repo.completeActiveSession()
                     showCompletionNotification()
                     stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()

@@ -88,46 +88,35 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Observe strict lock active status and session times
+        // Observe active session state atomically from DataStore
         viewModelScope.launch {
-            repository.isStrictActive.collectLatest { isActive ->
-                _uiState.update { it.copy(isStrictLockActive = isActive) }
-                if (isActive) {
-                    startCountdownTicker()
-                } else {
-                    countdownJob?.cancel()
+            repository.activeSessionState.collectLatest { sessionState ->
+                _uiState.update { current ->
+                    current.copy(
+                        isStrictLockActive = sessionState.isActive,
+                        sessionStartTime = sessionState.startTime,
+                        sessionEndTime = sessionState.endTime,
+                        totalDurationMillis = sessionState.targetDurationMinutes * 60 * 1000L,
+                        studyIntervalMinutes = sessionState.studyIntervalMinutes,
+                        breakIntervalMinutes = sessionState.breakIntervalMinutes,
+                        selectedPackages = if (sessionState.blockedPackages.isNotEmpty()) sessionState.blockedPackages else current.selectedPackages,
+                        blockedAppsCount = if (sessionState.blockedPackages.isNotEmpty()) sessionState.blockedPackages.size else current.blockedAppsCount
+                    )
                 }
-            }
-        }
 
-        viewModelScope.launch {
-            repository.sessionEndTime.collectLatest { endTime ->
-                _uiState.update { it.copy(sessionEndTime = endTime) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.sessionStartTime.collectLatest { startTime ->
-                _uiState.update { it.copy(sessionStartTime = startTime) }
-            }
-        }
-
-        viewModelScope.launch {
-            repository.targetDurationMinutes.collectLatest { durationMin ->
-                _uiState.update { it.copy(totalDurationMillis = durationMin * 60 * 1000L) }
-            }
-        }
-
-        val prefs = getApplication<StudyApplication>().preferences
-        viewModelScope.launch {
-            prefs.studyIntervalMinutesFlow.collectLatest { studyMin ->
-                _uiState.update { it.copy(studyIntervalMinutes = studyMin) }
-            }
-        }
-
-        viewModelScope.launch {
-            prefs.breakIntervalMinutesFlow.collectLatest { breakMin ->
-                _uiState.update { it.copy(breakIntervalMinutes = breakMin) }
+                if (sessionState.isActive && sessionState.endTime > System.currentTimeMillis()) {
+                    startCountdownTicker(sessionState.endTime, sessionState.startTime)
+                } else if (!sessionState.isActive) {
+                    countdownJob?.cancel()
+                    _uiState.update { current ->
+                        current.copy(
+                            isStrictLockActive = false,
+                            remainingMillis = 0L,
+                            currentPhase = com.example.ui.model.SessionPhase.IDLE,
+                            currentPhaseRemainingMillis = 0L
+                        )
+                    }
+                }
             }
         }
     }
@@ -157,14 +146,20 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun startCountdownTicker() {
+    private fun startCountdownTicker(targetEndTime: Long = 0L, targetStartTime: Long = 0L) {
         countdownJob?.cancel()
         countdownJob = viewModelScope.launch {
             val prefs = (getApplication() as StudyApplication).preferences
             while (isActive) {
                 val now = System.currentTimeMillis()
-                val endTime = _uiState.value.sessionEndTime
-                val remaining = (endTime - now).coerceAtLeast(0L)
+                val activeEndTime = if (_uiState.value.sessionEndTime > 0L) _uiState.value.sessionEndTime else targetEndTime
+
+                if (activeEndTime <= 0L) {
+                    delay(300)
+                    continue
+                }
+
+                val remaining = (activeEndTime - now).coerceAtLeast(0L)
                 val cycleState = prefs.getCurrentCycleState(now)
 
                 _uiState.update {
@@ -178,14 +173,16 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
 
-                if (remaining <= 0 && _uiState.value.isStrictLockActive) {
-                    val durationMin = (_uiState.value.totalDurationMillis / (60 * 1000L)).toInt()
-                    repository.completeActiveSession(0)
+                // Complete session only when the target time has actually elapsed
+                if (activeEndTime > 0L && now >= activeEndTime && _uiState.value.isStrictLockActive) {
+                    val durationMin = (_uiState.value.totalDurationMillis / (60 * 1000L)).toInt().coerceAtLeast(1)
+                    repository.completeActiveSession()
                     _uiState.update {
                         it.copy(
                             isStrictLockActive = false,
                             remainingMillis = 0L,
                             currentPhase = com.example.ui.model.SessionPhase.IDLE,
+                            currentPhaseRemainingMillis = 0L,
                             showCompletionCelebration = true,
                             completedSessionMinutes = durationMin
                         )
@@ -209,6 +206,35 @@ class StudyViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 _uiState.value.selectedPackages
             }
+
+            val startTime = System.currentTimeMillis()
+            val endTime = startTime + (durationMinutes * 60 * 1000L)
+            val durationMillis = durationMinutes * 60 * 1000L
+            val studyMillis = studyIntervalMin * 60 * 1000L
+            val cyclePeriod = (studyIntervalMin + breakIntervalMin)
+            val totalCycles = ((durationMinutes + cyclePeriod - 1) / cyclePeriod).coerceAtLeast(1)
+
+            // Eagerly update UI state immediately so the timer displays instantly
+            _uiState.update {
+                it.copy(
+                    isStrictLockActive = true,
+                    sessionStartTime = startTime,
+                    sessionEndTime = endTime,
+                    totalDurationMillis = durationMillis,
+                    remainingMillis = durationMillis,
+                    studyIntervalMinutes = studyIntervalMin,
+                    breakIntervalMinutes = breakIntervalMin,
+                    currentPhase = com.example.ui.model.SessionPhase.STUDY,
+                    currentPhaseRemainingMillis = studyMillis.coerceAtMost(durationMillis),
+                    currentPhaseTotalMillis = studyMillis,
+                    currentCycleNumber = 1,
+                    totalCyclesCount = totalCycles,
+                    selectedPackages = packagesToBlock,
+                    blockedAppsCount = packagesToBlock.size
+                )
+            }
+
+            startCountdownTicker(endTime, startTime)
 
             repository.startStrictStudySession(
                 durationMinutes = durationMinutes,

@@ -26,6 +26,17 @@ data class SessionCycleState(
     val isAppBlockingActive: Boolean
 )
 
+data class ActiveSessionState(
+    val isActive: Boolean = false,
+    val sessionId: Long = 0L,
+    val startTime: Long = 0L,
+    val endTime: Long = 0L,
+    val targetDurationMinutes: Int = 60,
+    val studyIntervalMinutes: Int = 30,
+    val breakIntervalMinutes: Int = 10,
+    val blockedPackages: Set<String> = emptySet()
+)
+
 class StudyPreferences(private val context: Context) {
 
     companion object {
@@ -46,8 +57,33 @@ class StudyPreferences(private val context: Context) {
     val isStrictActiveFlow: Flow<Boolean> = context.dataStore.data.map { prefs ->
         val active = prefs[KEY_IS_STRICT_ACTIVE] ?: false
         val endTime = prefs[KEY_SESSION_END_TIME] ?: 0L
-        // Ensure auto-expiry validation
-        active && (System.currentTimeMillis() < endTime)
+        val now = System.currentTimeMillis()
+        active && endTime > now
+    }
+
+    val activeSessionStateFlow: Flow<ActiveSessionState> = context.dataStore.data.map { prefs ->
+        val active = prefs[KEY_IS_STRICT_ACTIVE] ?: false
+        val startTime = prefs[KEY_SESSION_START_TIME] ?: 0L
+        val endTime = prefs[KEY_SESSION_END_TIME] ?: 0L
+        val targetDuration = prefs[KEY_TARGET_DURATION_MIN] ?: 60
+        val studyInterval = prefs[KEY_STUDY_INTERVAL_MIN] ?: 30
+        val breakInterval = prefs[KEY_BREAK_INTERVAL_MIN] ?: 10
+        val blocked = prefs[KEY_BLOCKED_PACKAGES] ?: emptySet()
+        val sessionId = prefs[KEY_ACTIVE_SESSION_ID] ?: 0L
+        val now = System.currentTimeMillis()
+
+        val isValidActive = active && endTime > now
+
+        ActiveSessionState(
+            isActive = isValidActive,
+            sessionId = sessionId,
+            startTime = startTime,
+            endTime = endTime,
+            targetDurationMinutes = targetDuration,
+            studyIntervalMinutes = studyInterval,
+            breakIntervalMinutes = breakInterval,
+            blockedPackages = blocked
+        )
     }
 
     val sessionEndTimeFlow: Flow<Long> = context.dataStore.data.map { prefs ->
@@ -151,11 +187,15 @@ class StudyPreferences(private val context: Context) {
         return context.dataStore.data.map { it[KEY_SESSION_END_TIME] ?: 0L }.first()
     }
 
+    suspend fun getActiveSessionId(): Long {
+        return context.dataStore.data.map { it[KEY_ACTIVE_SESSION_ID] ?: 0L }.first()
+    }
+
     suspend fun isStrictSessionActiveNow(): Boolean {
         val prefs = context.dataStore.data.first()
         val active = prefs[KEY_IS_STRICT_ACTIVE] ?: false
         val endTime = prefs[KEY_SESSION_END_TIME] ?: 0L
-        return active && (System.currentTimeMillis() < endTime)
+        return active && endTime > 0L && (System.currentTimeMillis() < endTime)
     }
 
     suspend fun isCurrentlyInStudyInterval(): Boolean {
